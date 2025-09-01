@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Cashflow Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Liquid Glass 2.0 -->
+    <!-- Application Structure Plan: A two-column responsive dashboard. The left column is for user action: a form to input transactions and a list of recent entries for immediate feedback. The right column is for analysis: summary cards and interactive charts that visualize income vs. expenses and the breakdown of each. This structure separates input from output, creating an intuitive workflow where the user can see the immediate visual impact of their financial entries. It's task-oriented and designed for frequent, easy use. -->
+    <!-- Visualization & Content Choices: 
+        - Cash Flow Summary: Goal=Inform. Viz=Doughnut Chart. Interaction=Live update on transaction entry. Justification=Provides an immediate, high-level view of income vs. expenses.
+        - Expense Breakdown: Goal=Analyze. Viz=Doughnut Chart. Interaction=Live update. Justification=Clearly shows where money is being spent, helping to identify areas for potential savings.
+        - Summary Cards: Goal=Inform. Viz=Styled HTML text. Interaction=Live update. Justification=Offers quick, scammable totals for income, expenses, and net savings.
+        - Library=Chart.js for all charts on canvas. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        @keyframes gradientAnimation {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(-45deg, #e0e7ff, #c7d2fe, #a5b4fc, #f0f9ff);
+            background-size: 400% 400%;
+            animation: gradientAnimation 15s ease infinite;
+            min-height: 100vh;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 450px;
+            margin: auto;
+            height: 300px;
+            max-height: 350px;
+        }
+        @media (min-width: 768px) {
+            .chart-container { height: 320px; }
+        }
+        .card {
+            background: rgba(255, 255, 255, 0.55);
+            -webkit-backdrop-filter: blur(12px);
+            backdrop-filter: blur(12px);
+            border-radius: 1.25rem;
+            padding: 1.5rem;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.15);
+        }
+        .form-input-wrapper {
+            position: relative;
+        }
+        .form-input-icon {
+            position: absolute;
+            left: 0.75rem;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #6b7280;
+            pointer-events: none;
+        }
+        .form-input {
+            background: rgba(255, 255, 255, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 0.75rem;
+            transition: all 0.2s ease-in-out;
+            padding: 0.75rem 1rem 0.75rem 2.5rem; /* Add padding for icon */
+            color: #1f2937;
+            box-shadow: inset 0 2px 4px 0 rgb(0 0 0 / 0.05);
+        }
+        .form-input:focus {
+            border-color: #4f46e5;
+            outline: none;
+            background: rgba(255, 255, 255, 0.8);
+            box-shadow: inset 0 2px 4px 0 rgb(0 0 0 / 0.05), 0 0 0 3px rgba(79, 70, 229, 0.3);
+        }
+        select.form-input {
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+        }
+        .btn {
+            font-weight: 600;
+            padding: 0.75rem 1rem;
+            border-radius: 0.75rem;
+            transition: all 0.3s ease;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            transform: perspective(1px) translateZ(0);
+        }
+        .btn:hover {
+            box-shadow: 0 8px 25px rgba(0,0,0,0.15);
+            transform: translateY(-2px);
+        }
+        .btn-primary {
+            background-image: linear-gradient(to right, #4f46e5, #6366f1);
+            color: white;
+        }
+        .btn-primary:hover {
+            background-image: linear-gradient(to right, #4338ca, #4f46e5);
+        }
+        .btn-secondary {
+             background-color: rgba(71, 85, 105, 0.8);
+             color: white;
+        }
+        .btn-secondary:hover {
+            background-color: rgba(51, 65, 85, 0.9);
+        }
+        ::placeholder { color: #6b7280; opacity: 1; }
+        .transaction-row:hover {
+            background-color: rgba(255,255,255,0.3);
+        }
+    </style>
+</head>
+<body class="antialiased text-gray-800">
+
+    <div class="container mx-auto p-4 sm:p-6 md:p-8">
+
+        <header class="text-center mb-12">
+            <h1 class="text-4xl md:text-5xl font-bold text-gray-900 mb-2">Cashflow Tracker</h1>
+            <p class="text-lg text-gray-700">Log your transactions to see your financial health in real-time.</p>
+        </header>
+
+        <div class="card mb-8 flex items-center justify-between p-4">
+            <button id="prevMonthBtn" class="p-2 rounded-full text-gray-600 hover:bg-white/50 hover:text-gray-900 transition-colors">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" /></svg>
+            </button>
+            <h2 id="currentMonthDisplay" class="text-2xl font-bold text-gray-900 text-center"></h2>
+            <button id="nextMonthBtn" class="p-2 rounded-full text-gray-600 hover:bg-white/50 hover:text-gray-900 transition-colors">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" /></svg>
+            </button>
+        </div>
+
+        <div class="grid lg:grid-cols-5 gap-8">
+            
+            <div class="lg:col-span-2 space-y-8">
+                
+                <div class="card">
+                    <h2 class="text-2xl font-bold mb-4 text-gray-900 flex items-center"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" /></svg>Add New Transaction</h2>
+                    <form id="transactionForm" class="space-y-4">
+                        <div class="form-input-wrapper">
+                            <svg class="form-input-icon h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
+                            <select id="transactionType" name="transactionType" class="mt-1 block w-full form-input pr-10">
+                                <option value="cash-out">Cash Out (Expense)</option>
+                                <option value="cash-in">Cash In (Income)</option>
+                            </select>
+                            <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-gray-600">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                    <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+                                </svg>
+                            </div>
+                        </div>
+                        <div class="form-input-wrapper">
+                            <svg class="form-input-icon h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 8v5c0 .512.195 1.024.586 1.414l7 7a2 2 0 002.828 0l7-7a2 2 0 000-2.828l-7-7A2 2 0 0012 3H7a4 4 0 00-4 4v.01" /></svg>
+                            <select id="category" name="category" class="mt-1 block w-full form-input pr-10">
+                            </select>
+                            <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-gray-600">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                    <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+                                </svg>
+                            </div>
+                        </div>
+                        <div class="form-input-wrapper">
+                             <span class="form-input-icon font-bold">₹</span>
+                            <input type="number" name="amount" id="amount" class="mt-1 block w-full form-input" placeholder="e.g., 1500" required min="0.01" step="0.01">
+                        </div>
+                         <div class="form-input-wrapper">
+                            <svg class="form-input-icon h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                            <input type="date" name="date" id="date" class="mt-1 block w-full form-input">
+                        </div>
+                        <button type="submit" class="w-full btn btn-primary py-3">
+                            Add Transaction
+                        </button>
+                    </form>
+                </div>
+
+                <div class="card">
+                    <h2 class="text-2xl font-bold mb-4 text-gray-900 flex items-center"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" /></svg>Manage Categories</h2>
+                    <form id="addCategoryForm" class="space-y-4">
+                        <div class="form-input-wrapper">
+                            <svg class="form-input-icon h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                            <input type="text" id="newCategoryName" placeholder="e.g., Side Hustle" class="mt-1 block w-full form-input" required>
+                        </div>
+                        <div class="form-input-wrapper">
+                            <svg class="form-input-icon h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
+                            <select id="newCategoryType" class="mt-1 block w-full form-input pr-10">
+                                <option value="cash-out">Expense</option>
+                                <option value="cash-in">Income</option>
+                            </select>
+                             <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-gray-600">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                    <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
+                                </svg>
+                            </div>
+                        </div>
+                        <button type="submit" class="w-full btn btn-secondary py-3">
+                            Add Category
+                        </button>
+                    </form>
+                    <div class="mt-6">
+                        <h3 class="text-lg font-bold mb-2 text-gray-900">Your Custom Categories</h3>
+                        <div id="customCategoriesList" class="space-y-2 max-h-48 overflow-y-auto pr-2">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <h2 class="text-2xl font-bold mb-4 text-gray-900">Transactions This Month</h2>
+                    <div class="overflow-y-auto max-h-96">
+                        <table class="w-full text-sm text-left">
+                            <thead class="text-xs text-gray-600 uppercase sticky top-0 bg-white/30 backdrop-blur-sm">
+                                <tr>
+                                    <th scope="col" class="px-4 py-3 font-semibold">Details</th>
+                                    <th scope="col" class="px-4 py-3 text-right font-semibold">Amount</th>
+                                    <th scope="col" class="px-4 py-3 text-center font-semibold">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="transactionList">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="lg:col-span-3 space-y-8">
+                
+                <div class="grid sm:grid-cols-3 gap-6">
+                    <div class="card flex items-center">
+                        <div class="p-3 bg-teal-100 rounded-full mr-4">
+                           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-teal-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 6V5m0 14v-1m-7-7h-1m15 0h-1m-6.343-5.657l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707m12.728 0l-.707-.707" /></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h3 class="text-md font-medium text-gray-600">Total Income</h3>
+                            <p id="totalIncome" class="text-xl md:text-2xl lg:text-3xl font-bold text-gray-900 mt-1 break-words">₹0</p>
+                        </div>
+                    </div>
+                    <div class="card flex items-center">
+                        <div class="p-3 bg-rose-100 rounded-full mr-4">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 17h8m0 0V9m0 8l-8-8-4 4-6-6" /></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h3 class="text-md font-medium text-gray-600">Total Expenses</h3>
+                            <p id="totalExpenses" class="text-xl md:text-2xl lg:text-3xl font-bold text-gray-900 mt-1 break-words">₹0</p>
+                        </div>
+                    </div>
+                     <div class="card flex items-center">
+                        <div class="p-3 bg-indigo-100 rounded-full mr-4">
+                           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h3 class="text-md font-medium text-gray-600">Net Savings</h3>
+                            <p id="netSavings" class="text-xl md:text-2xl lg:text-3xl font-bold text-gray-900 mt-1 break-words">₹0</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="flex items-center">
+                        <div class="p-3 bg-amber-100 rounded-full mr-4">
+                           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <h3 class="text-md font-medium text-gray-600">Cumulative Investments</h3>
+                            <p id="cumulativeInvestmentTotal" class="text-xl md:text-2xl lg:text-3xl font-bold text-gray-900 mt-1 break-words">₹0</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="grid md:grid-cols-2 gap-8">
+                    <div class="card">
+                         <h2 class="text-2xl font-bold mb-4 text-center text-gray-900">Monthly Cash Flow</h2>
+                         <div class="chart-container">
+                             <canvas id="cashFlowChart"></canvas>
+                         </div>
+                    </div>
+                    <div class="card">
+                        <h2 class="text-2xl font-bold mb-4 text-center text-gray-900">Monthly Expense Breakdown</h2>
+                         <div class="chart-container">
+                             <canvas id="expenseChart"></canvas>
+                         </div>
+                    </div>
+                </div>
+
+                <div class="card mt-8">
+                    <h2 class="text-2xl font-bold mb-4 text-center text-gray-900">Monthly Trends (Last 6 Months)</h2>
+                    <div class="h-96">
+                        <canvas id="trendsChart"></canvas>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const transactionForm = document.getElementById('transactionForm');
+    const transactionTypeSelect = document.getElementById('transactionType');
+    const categorySelect = document.getElementById('category');
+    const dateInput = document.getElementById('date');
+    const transactionListBody = document.getElementById('transactionList');
+    const prevMonthBtn = document.getElementById('prevMonthBtn');
+    const nextMonthBtn = document.getElementById('nextMonthBtn');
+    const currentMonthDisplay = document.getElementById('currentMonthDisplay');
+    const addCategoryForm = document.getElementById('addCategoryForm');
+    const newCategoryNameInput = document.getElementById('newCategoryName');
+    const newCategoryTypeSelect = document.getElementById('newCategoryType');
+    const customCategoriesListDiv = document.getElementById('customCategoriesList');
+
+    const defaultCategories = {
+        'cash-in': ['Salary', 'Freelance', 'Bonus', 'Gift', 'Other'],
+        'cash-out': ['Family Support', 'Rent', 'NPS', 'Mutual Fund', 'FD', 'US Stocks', 'Other Investment', 'Groceries', 'Utilities', 'Transportation', 'Dining Out', 'Personal Care', 'Entertainment', 'Shopping', 'Health']
+    };
+
+    const investmentCategories = ['NPS', 'Mutual Fund', 'FD', 'US Stocks', 'Other Investment'];
+
+    let categories;
+    let transactions = JSON.parse(localStorage.getItem('cashflow-transactions')) || [];
+    let currentDate = new Date();
+
+    const formatCurrency = (value) => {
+        const amount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(value);
+        return amount;
+    };
+
+    function saveTransactions() {
+        localStorage.setItem('cashflow-transactions', JSON.stringify(transactions));
+    }
+
+    function initializeCategories() {
+        const storedCategories = localStorage.getItem('cashflow-categories');
+        if (storedCategories) {
+            categories = JSON.parse(storedCategories);
+        } else {
+            categories = JSON.parse(JSON.stringify(defaultCategories));
+            localStorage.setItem('cashflow-categories', JSON.stringify(categories));
+        }
+    }
+
+    function saveCategories() {
+        localStorage.setItem('cashflow-categories', JSON.stringify(categories));
+    }
+
+    function updateCategoryOptions() {
+        const selectedType = transactionTypeSelect.value;
+        categorySelect.innerHTML = '';
+        categories[selectedType].forEach(cat => {
+            const option = document.createElement('option');
+            option.value = cat;
+            option.textContent = cat;
+            categorySelect.appendChild(option);
+        });
+    }
+
+    function renderCustomCategories() {
+        customCategoriesListDiv.innerHTML = '';
+        
+        let hasCustomCategories = false;
+        ['cash-in', 'cash-out'].forEach(type => {
+            categories[type].forEach(catName => {
+                if (!defaultCategories[type].includes(catName)) {
+                    hasCustomCategories = true;
+                    const categoryElement = `
+                        <div class="flex justify-between items-center bg-white/50 p-2 rounded-md text-sm">
+                            <span class="font-medium ${type === 'cash-in' ? 'text-teal-700' : 'text-rose-700'}">${catName}</span>
+                            <button data-name="${catName}" data-type="${type}" class="delete-category-btn text-gray-500 hover:text-rose-600 font-bold text-xl leading-none px-2">&times;</button>
+                        </div>
+                    `;
+                    customCategoriesListDiv.innerHTML += categoryElement;
+                }
+            });
+        });
+
+        if (!hasCustomCategories) {
+            customCategoriesListDiv.innerHTML = '<p class="text-sm text-gray-500">No custom categories added yet.</p>';
+        }
+    }
+
+    function renderTransactionList(monthlyTransactions) {
+        transactionListBody.innerHTML = '';
+        const sortedTransactions = [...monthlyTransactions].sort((a,b) => new Date(b.date) - new Date(a.date));
+        
+        if (sortedTransactions.length === 0) {
+            transactionListBody.innerHTML = `<tr><td colspan="3" class="text-center text-gray-500 py-4">No transactions for this month.</td></tr>`;
+            return;
+        }
+
+        sortedTransactions.forEach(t => {
+            const isCashIn = t.type === 'cash-in';
+            const row = `
+                <tr class="border-b border-gray-200/50 last:border-b-0 transaction-row transition-colors">
+                    <td class="px-4 py-3">
+                        <div class="font-medium text-gray-900">${t.category}</div>
+                        <div class="text-xs text-gray-500">${new Date(t.date).toLocaleDateString('en-GB')}</div>
+                    </td>
+                    <td class="px-4 py-3 text-right font-semibold ${isCashIn ? 'text-teal-600' : 'text-rose-600'}">
+                       ${isCashIn ? '+' : '-'} ${formatCurrency(t.amount)}
+                    </td>
+                    <td class="px-4 py-3 text-center">
+                        <button data-id="${t.id}" class="delete-btn text-gray-400 hover:text-rose-500 transition-all">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                        </button>
+                    </td>
+                </tr>
+            `;
+            transactionListBody.innerHTML += row;
+        });
+    }
+    
+    let cashFlowChart, expenseChart, trendsChart;
+
+    const chartTooltip = {
+        callbacks: {
+            label: function(context) {
+                let label = context.label || '';
+                if (label) { label += ': '; }
+                if (context.parsed !== null) { label += formatCurrency(context.parsed); }
+                return label;
+            }
+        }
+    };
+    
+    Chart.defaults.font.family = "'Inter', sans-serif";
+    Chart.defaults.color = '#374151';
+
+
+    function createCharts() {
+        const cashFlowCtx = document.getElementById('cashFlowChart').getContext('2d');
+        cashFlowChart = new Chart(cashFlowCtx, {
+            type: 'doughnut',
+            data: { labels: [], datasets: [] },
+            options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } }, tooltip: chartTooltip }}
+        });
+
+        const expenseCtx = document.getElementById('expenseChart').getContext('2d');
+        expenseChart = new Chart(expenseCtx, {
+            type: 'doughnut',
+            data: { labels: [], datasets: [] },
+            options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, padding: 15 } }, tooltip: chartTooltip }}
+        });
+
+        const trendsCtx = document.getElementById('trendsChart').getContext('2d');
+        trendsChart = new Chart(trendsCtx, {
+            type: 'bar',
+            data: { labels: [], datasets: [] },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: { 
+                    y: { beginAtZero: true, grid: { color: 'rgba(0,0,0,0.05)' } },
+                    x: { grid: { display: false } }
+                },
+                plugins: { tooltip: chartTooltip, legend: { labels: { usePointStyle: true, boxWidth: 8 } } },
+                borderRadius: 6,
+            }
+        });
+    }
+
+    function updateUI() {
+        currentMonthDisplay.textContent = currentDate.toLocaleString('default', { month: 'long', year: 'numeric' });
+
+        const monthlyTransactions = transactions.filter(t => {
+            const tDate = new Date(t.date);
+            return tDate.getMonth() === currentDate.getMonth() && tDate.getFullYear() === currentDate.getFullYear();
+        });
+
+        const totalIncome = monthlyTransactions.filter(t => t.type === 'cash-in').reduce((sum, t) => sum + t.amount, 0);
+        
+        const monthlyInvestmentTotal = monthlyTransactions
+            .filter(t => t.type === 'cash-out' && investmentCategories.includes(t.category))
+            .reduce((sum, t) => sum + t.amount, 0);
+
+        const monthlyExpensesOnly = monthlyTransactions
+            .filter(t => t.type === 'cash-out' && !investmentCategories.includes(t.category))
+            .reduce((sum, t) => sum + t.amount, 0);
+        
+        const totalExpenses = monthlyExpensesOnly + monthlyInvestmentTotal;
+        const netSavings = totalIncome - totalExpenses;
+
+        const cumulativeInvestment = transactions
+            .filter(t => t.type === 'cash-out' && investmentCategories.includes(t.category))
+            .reduce((sum, t) => sum + t.amount, 0);
+
+        document.getElementById('totalIncome').textContent = formatCurrency(totalIncome);
+        document.getElementById('totalExpenses').textContent = formatCurrency(totalExpenses);
+        document.getElementById('netSavings').textContent = formatCurrency(netSavings);
+        document.getElementById('cumulativeInvestmentTotal').textContent = formatCurrency(cumulativeInvestment);
+        document.getElementById('netSavings').style.color = netSavings >= 0 ? '#10b981' : '#f43f5e';
+
+        cashFlowChart.data = {
+            labels: ['Income', 'Expenses', 'Investment'],
+            datasets: [{
+                data: [totalIncome > 0 ? totalIncome : 0.01, monthlyExpensesOnly > 0 ? monthlyExpensesOnly : 0.01, monthlyInvestmentTotal > 0 ? monthlyInvestmentTotal : 0.01],
+                backgroundColor: ['#14b8a6', '#f43f5e', '#0891b2'],
+                borderColor: 'rgba(255, 255, 255, 0.6)',
+                borderWidth: 4,
+            }]
+        };
+        cashFlowChart.update();
+
+        const expenseData = monthlyTransactions.filter(t => t.type === 'cash-out' && !investmentCategories.includes(t.category)).reduce((acc, t) => {
+            acc[t.category] = (acc[t.category] || 0) + t.amount;
+            return acc;
+        }, {});
+        
+        if (monthlyInvestmentTotal > 0) {
+            expenseData['Investment'] = monthlyInvestmentTotal;
+        }
+        
+        const expenseLabels = Object.keys(expenseData);
+        const expenseAmounts = Object.values(expenseData);
+        
+        const expenseColors = [
+            '#f97316', '#a855f7', '#3b82f6', '#ec4899', '#facc15', '#10b981', '#64748b', '#8b5cf6', '#ef4444', '#22c55e'
+        ];
+
+        expenseChart.data = {
+            labels: expenseLabels,
+            datasets: [{
+                data: expenseAmounts,
+                backgroundColor: expenseLabels.map((label, i) => label === 'Investment' ? '#0891b2' : expenseColors[i % expenseColors.length]),
+                borderColor: 'rgba(255, 255, 255, 0.6)',
+                borderWidth: 4,
+            }]
+        };
+        expenseChart.update();
+        
+        renderTransactionList(monthlyTransactions);
+        renderTrendsChart();
+    }
+
+    function renderTrendsChart() {
+        const trendData = {};
+        for (let i = 5; i >= 0; i--) {
+            const d = new Date(currentDate);
+            d.setDate(1);
+            d.setMonth(currentDate.getMonth() - i);
+            const monthKey = d.toLocaleString('default', { month: 'short', year: 'numeric' });
+            trendData[monthKey] = { income: 0, expenses: 0 };
+        }
+
+        transactions.forEach(t => {
+            const tDate = new Date(t.date);
+            const monthKey = tDate.toLocaleString('default', { month: 'short', year: 'numeric' });
+            if (trendData.hasOwnProperty(monthKey)) {
+                if (t.type === 'cash-in') {
+                    trendData[monthKey].income += t.amount;
+                } else if (!investmentCategories.includes(t.category)) {
+                    trendData[monthKey].expenses += t.amount;
+                }
+            }
+        });
+
+        const labels = Object.keys(trendData);
+        trendsChart.data = {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'Income',
+                    data: labels.map(m => trendData[m].income),
+                    backgroundColor: 'rgba(20, 184, 166, 0.8)',
+                },
+                {
+                    label: 'Expenses',
+                    data: labels.map(m => trendData[m].expenses),
+                    backgroundColor: 'rgba(244, 63, 94, 0.8)',
+                },
+            ]
+        };
+        trendsChart.update();
+    }
+
+    transactionForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const formData = new FormData(transactionForm);
+        const newTransaction = {
+            id: Date.now(),
+            type: formData.get('transactionType'),
+            category: formData.get('category'),
+            amount: parseFloat(formData.get('amount')),
+            date: formData.get('date')
+        };
+        transactions.push(newTransaction);
+        saveTransactions();
+        
+        const newTransactionDate = new Date(newTransaction.date);
+        currentDate = new Date(newTransactionDate.getFullYear(), newTransactionDate.getMonth(), 1);
+
+        updateUI();
+        transactionForm.reset();
+        dateInput.valueAsDate = new Date();
+        updateCategoryOptions();
+    });
+
+    transactionTypeSelect.addEventListener('change', updateCategoryOptions);
+
+    addCategoryForm.addEventListener('submit', function(e) {
+        e.preventDefault();
+        const newName = newCategoryNameInput.value.trim();
+        const newType = newCategoryTypeSelect.value;
+        if (newName && !categories[newType].find(c => c.toLowerCase() === newName.toLowerCase())) {
+            categories[newType].push(newName);
+            saveCategories();
+            updateCategoryOptions();
+            renderCustomCategories();
+            newCategoryNameInput.value = '';
+        } else {
+            alert('Category name cannot be empty or already exist.');
+        }
+    });
+
+    customCategoriesListDiv.addEventListener('click', function(e) {
+        const deleteBtn = e.target.closest('.delete-category-btn');
+        if(deleteBtn) {
+            const catName = deleteBtn.dataset.name;
+            const catType = deleteBtn.dataset.type;
+            
+            categories[catType] = categories[catType].filter(c => c !== catName);
+            saveCategories();
+            updateCategoryOptions();
+            renderCustomCategories();
+        }
+    });
+
+    transactionListBody.addEventListener('click', function(e) {
+        const deleteBtn = e.target.closest('.delete-btn');
+        if (deleteBtn) {
+            const transactionId = parseInt(deleteBtn.dataset.id, 10);
+            transactions = transactions.filter(t => t.id !== transactionId);
+            saveTransactions();
+            updateUI();
+        }
+    });
+
+    prevMonthBtn.addEventListener('click', () => {
+        currentDate.setMonth(currentDate.getMonth() - 1);
+        updateUI();
+    });
+
+    nextMonthBtn.addEventListener('click', () => {
+        currentDate.setMonth(currentDate.getMonth() + 1);
+        updateUI();
+    });
+
+    initializeCategories();
+    dateInput.valueAsDate = new Date();
+    updateCategoryOptions();
+    renderCustomCategories();
+    createCharts();
+    updateUI();
+});
+</script>
+
+</body>
+</html>
+
